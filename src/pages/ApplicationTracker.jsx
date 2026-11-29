@@ -140,20 +140,29 @@ export default function ApplicationTracker() {
     };
   }, [token, dateRange, retryCount]);
 
-  // Real saved jobs only for Column 1
+  // Real saved jobs only for Column 1, sorted by fit score descending (highest match first)
   const displayedColumn1Jobs = useMemo(() => {
     const realSaved = Array.isArray(savedJobs) ? savedJobs : [];
 
-    return realSaved.map((s) => {
+    const enriched = realSaved.map((s) => {
       const match = jobsMap[String(s.id)];
+      const rawFit = typeof match?.fit === 'number'
+        ? match.fit
+        : (typeof (s.fit ?? s.match?.score) === 'number' ? (s.fit ?? s.match?.score) : null);
       return {
         ...s,
-        fit: typeof match?.fit === 'number' ? match.fit : (typeof s.fit === 'number' ? s.fit : null),
+        fit: rawFit,
         workType: match?.workType || s.workType || 'Hybrid',
         location: match?.location || s.location || 'Budapest',
         companyInitial: match?.companyInitial || s.companyInitial || s.company?.[0]?.toUpperCase() || 'J',
         isSaved: true,
       };
+    });
+
+    return enriched.sort((a, b) => {
+      const scoreA = typeof a.fit === 'number' ? a.fit : -1;
+      const scoreB = typeof b.fit === 'number' ? b.fit : -1;
+      return scoreB - scoreA;
     });
   }, [savedJobs, jobsMap]);
 
@@ -328,10 +337,9 @@ export default function ApplicationTracker() {
                 </div>
               ) : (
                 displayedColumn1Jobs.map((job, idx) => {
-                  const isTopMatch = idx === 0;
+                  const fitScore = typeof job.fit === 'number' ? job.fit : (typeof job.match?.score === 'number' ? job.match.score : 0);
+                  const isTopMatch = idx === 0 && fitScore > 0;
                   const isSelected = selectedItem?.job?.id === job.id && selectedItem?.status === 'saved';
-                  const rawFit = typeof (job.match?.score ?? job.fit) === 'number' ? (job.match?.score ?? job.fit) : null;
-                  const fitScore = rawFit !== null ? rawFit : (idx === 0 ? 94 : idx === 1 ? 87 : 82);
                   const companyInit = job.companyInitial || job.company?.[0]?.toUpperCase() || 'J';
                   const metaText = [job.location || 'Budapest', job.workType || 'Hybrid'].filter(Boolean).join(' · ');
 
