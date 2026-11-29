@@ -140,13 +140,11 @@ export default function ApplicationTracker() {
     };
   }, [token, dateRange, retryCount]);
 
-  // Combine real saved jobs and real top matches for Column 1
+  // Real saved jobs only for Column 1
   const displayedColumn1Jobs = useMemo(() => {
     const realSaved = Array.isArray(savedJobs) ? savedJobs : [];
-    const savedIds = new Set(realSaved.map((j) => String(j.id)));
 
-    // Real saved jobs
-    const enrichedSaved = realSaved.map((s) => {
+    return realSaved.map((s) => {
       const match = jobsMap[String(s.id)];
       return {
         ...s,
@@ -157,16 +155,7 @@ export default function ApplicationTracker() {
         isSaved: true,
       };
     });
-
-    // Real top matches from the live catalogue
-    const remainingMatches = realCatalogueJobs
-      .filter((j) => !savedIds.has(String(j.id)))
-      .slice(0, Math.max(0, 10 - enrichedSaved.length))
-      .map((j) => ({ ...j, isSaved: false }));
-
-    const combined = [...enrichedSaved, ...remainingMatches];
-    return combined;
-  }, [savedJobs, realCatalogueJobs, jobsMap]);
+  }, [savedJobs, jobsMap]);
 
   // Load tailored CV/cover letter details when an application item is selected in drawer
   useEffect(() => {
@@ -334,8 +323,8 @@ export default function ApplicationTracker() {
             </div>
             <div className="tracker-cards-list">
               {displayedColumn1Jobs.length === 0 ? (
-                <div style={{ fontSize: '13px', color: '#98a2b3', textAlign: 'center', padding: '36px 12px' }}>
-                  No saved or matching roles found.
+                <div style={{ fontSize: '13px', color: '#98a2b3', textAlign: 'center', padding: '32px 10px' }}>
+                  No saved roles recorded yet.
                 </div>
               ) : (
                 displayedColumn1Jobs.map((job, idx) => {
