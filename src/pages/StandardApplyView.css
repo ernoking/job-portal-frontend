@@ -52,6 +52,8 @@
 
 /* Compact Target Job Summary Tile */
 .standard-apply-job-card {
+  width: 100%;
+  box-sizing: border-box;
   background: var(--surface, #FFFFFF);
   border: 1px solid var(--line, #E1E6E2);
   border-radius: 20px;
@@ -111,9 +113,11 @@
 /* Two Column Layout */
 .standard-apply-grid {
   display: grid;
-  grid-template-columns: minmax(0, 807px) 380px;
+  grid-template-columns: minmax(0, 1fr) 380px;
   gap: 32px;
   align-items: start;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .standard-apply-main-col {
