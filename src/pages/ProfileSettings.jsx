@@ -1,10 +1,12 @@
-import { useState, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AppNav from '../components/nav/AppNav';
 import VerifyPhoneModal from '../components/profile/VerifyPhoneModal';
 import DeleteAccountModal from '../components/profile/DeleteAccountModal';
 import { useAuth } from '../auth';
-import { deleteAccount } from '../api/auth';
+import { deleteAccount, updateAccount } from '../api/auth';
+import { getProfileWithCvId, updateProfile } from '../api/profile';
+import { listCvFiles } from '../api/cv';
 import { getDraft, setDraft } from '../onboarding/draftStore';
 import './ProfileSettings.css';
 
@@ -88,29 +90,57 @@ const DEFAULT_PROFILE = {
   ],
 };
 
+const SOFT_SKILL_KEYWORDS = [
+  'communication',
+  'leadership',
+  'teamwork',
+  'mentoring',
+  'facilitation',
+  'stakeholder',
+  'management',
+  'negotiation',
+  'problem solving',
+  'collaboration',
+];
+
 export default function ProfileSettings() {
   const navigate = useNavigate();
   const { user, token, signOut } = useAuth();
 
-  // Load draft data merged with defaults
+  const [cvId, setCvId] = useState(null);
+  const [rawBackendProfile, setRawBackendProfile] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState(false);
+  const [saveErrorMessage, setSaveErrorMessage] = useState(null);
+
+  // Load draft data merged with defaults initially
   const [profileData, setProfileData] = useState(() => {
     const draft = getDraft() || {};
     const candidate = draft.candidate || {};
+
+    let exclusions = DEFAULT_PROFILE.excludedCompanies;
+    try {
+      const stored = localStorage.getItem('matchwise_excluded_companies');
+      if (stored) exclusions = JSON.parse(stored);
+    } catch {
+      // ignore
+    }
+
     return {
       ...DEFAULT_PROFILE,
       name:
         user?.firstName && user?.lastName
           ? `${user.firstName} ${user.lastName}`
-          : candidate.name || DEFAULT_PROFILE.name,
+          : candidate.name || user?.firstName || DEFAULT_PROFILE.name,
       email: user?.email || candidate.email || DEFAULT_PROFILE.email,
       phone: candidate.phone || DEFAULT_PROFILE.phone,
       location: candidate.location || DEFAULT_PROFILE.location,
+      excludedCompanies: exclusions,
     };
   });
 
   const [isEditingSummary, setIsEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(profileData.summary);
-  const [saveSuccessMessage, setSaveSuccessMessage] = useState(false);
 
   // Exclusions input state
   const [newCompanyInput, setNewCompanyInput] = useState('');
@@ -125,6 +155,189 @@ export default function ProfileSettings() {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Fetch real profile from backend on mount
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadRealProfile() {
+      try {
+        let backendData = null;
+        try {
+          backendData = await getProfileWithCvId();
+        } catch {
+          // If no profile yet, expected 404
+        }
+
+        let fetchedCvId = backendData?.cvId || null;
+        if (!fetchedCvId) {
+          try {
+            const files = await listCvFiles();
+            if (files?.[0]?.id) fetchedCvId = files[0].id;
+          } catch {
+            // ignore
+          }
+        }
+
+        const draft = getDraft() || {};
+        const candidate = draft.candidate || {};
+        const draftProfile = draft.profile || {};
+        const profile = backendData?.profile || (Object.keys(draftProfile).length ? draftProfile : null);
+
+        let exclusions = DEFAULT_PROFILE.excludedCompanies;
+        try {
+          const stored = localStorage.getItem('matchwise_excluded_companies');
+          if (stored) exclusions = JSON.parse(stored);
+        } catch {
+          // ignore
+        }
+
+        if (profile) {
+          const expEdu = Array.isArray(profile.experienceEducation) ? profile.experienceEducation : [];
+          const experiences = expEdu
+            .filter((item) => item.kind === 'experience')
+            .map((item, i) => ({
+              id: item.id || `exp-${i}`,
+              role: item.role || '',
+              company: item.organization || '',
+              period: item.period || '',
+              description: item.description || item.title || '',
+            }));
+
+          const educations = expEdu
+            .filter((item) => item.kind === 'education')
+            .map((item, i) => ({
+              id: item.id || `edu-${i}`,
+              degree: item.role || '',
+              school: item.organization || '',
+              year: item.period || '',
+              type: (item.role || '').toLowerCase().includes('cert') ? 'Certification' : 'Degree',
+            }));
+
+          const rawSkills = Array.isArray(profile.skills) ? profile.skills : [];
+          const tech = [];
+          const soft = [];
+          rawSkills.forEach((s) => {
+            const lower = s.toLowerCase();
+            if (SOFT_SKILL_KEYWORDS.some((kw) => lower.includes(kw))) {
+              soft.push(s);
+            } else {
+              tech.push(s);
+            }
+          });
+
+          const rawLangs = Array.isArray(profile.languages) ? profile.languages : [];
+          const mappedLangs = rawLangs.map((l, i) => ({
+            id: l.id || `lang-${i}`,
+            name: l.language || l.name || '',
+            level: l.level || 'B2',
+          }));
+
+          const personal = profile.personal || {};
+          const fullName =
+            personal.name ||
+            (user?.firstName && user?.lastName
+              ? `${user.firstName} ${user.lastName}`
+              : user?.firstName || candidate.name || DEFAULT_PROFILE.name);
+
+          const email = personal.email || user?.email || candidate.email || DEFAULT_PROFILE.email;
+          const phone = personal.phone || candidate.phone || DEFAULT_PROFILE.phone;
+          const location = personal.location || candidate.location || DEFAULT_PROFILE.location;
+          const title = profile.career?.targetRoles || DEFAULT_PROFILE.title;
+          const summary = profile.summary || personal.summary || DEFAULT_PROFILE.summary;
+
+          if (isMounted) {
+            setCvId(fetchedCvId);
+            setRawBackendProfile(profile);
+            setProfileData({
+              name: fullName,
+              email,
+              phone,
+              isPhoneVerified: candidate.isPhoneVerified || false,
+              location,
+              title,
+              summary,
+              workExperience: experiences.length ? experiences : DEFAULT_PROFILE.workExperience,
+              projects: DEFAULT_PROFILE.projects,
+              education: educations.length ? educations : DEFAULT_PROFILE.education,
+              techSkills: tech.length ? tech : DEFAULT_PROFILE.techSkills,
+              softSkills: soft.length ? soft : DEFAULT_PROFILE.softSkills,
+              languages: mappedLangs.length ? mappedLangs : DEFAULT_PROFILE.languages,
+              excludedCompanies: exclusions,
+            });
+            setSummaryDraft(summary);
+          }
+        } else if (fetchedCvId && isMounted) {
+          setCvId(fetchedCvId);
+        }
+      } catch {
+        // Fallback gracefully to existing state
+      }
+    }
+
+    loadRealProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
+
+  // Sync profile data to backend
+  const syncProfileToBackend = useCallback(
+    async (currentData, targetCvId = cvId) => {
+      const backendProfile = {
+        personal: {
+          name: currentData.name || '',
+          email: currentData.email || '',
+          phone: currentData.phone || '',
+          location: currentData.location || '',
+        },
+        career: {
+          targetRoles: currentData.title || rawBackendProfile?.career?.targetRoles || '',
+          workType: rawBackendProfile?.career?.workType || '',
+          seniority: rawBackendProfile?.career?.seniority || '',
+        },
+        experienceEducation: [
+          ...currentData.workExperience.map((exp, i) => ({
+            id: exp.id || `exp-${i}`,
+            kind: 'experience',
+            role: exp.role || '',
+            organization: exp.company || '',
+            period: exp.period || '',
+            title: [exp.role, exp.company].filter(Boolean).join(' · '),
+            description: exp.description || '',
+          })),
+          ...currentData.education.map((edu, i) => ({
+            id: edu.id || `edu-${i}`,
+            kind: 'education',
+            role: edu.degree || '',
+            organization: edu.school || '',
+            period: edu.year || '',
+            title: [edu.degree, edu.school].filter(Boolean).join(' · '),
+          })),
+        ],
+        skills: [...(currentData.techSkills || []), ...(currentData.softSkills || [])].filter(Boolean),
+        languages: (currentData.languages || []).map((l, i) => ({
+          id: l.id || `lang-${i}`,
+          language: l.name || l.language || '',
+          level: l.level || 'B2',
+        })),
+      };
+
+      setDraft({
+        candidate: {
+          name: currentData.name,
+          email: currentData.email,
+          phone: currentData.phone,
+          location: currentData.location,
+        },
+        profile: backendProfile,
+      });
+
+      return await updateProfile(backendProfile, targetCvId);
+    },
+    [cvId, rawBackendProfile]
+  );
+
   // Personal Info Form changes
   const handleInputChange = (field, value) => {
     setProfileData((prev) => {
@@ -134,24 +347,105 @@ export default function ProfileSettings() {
     });
   };
 
-  const handleSavePersonalInfo = (e) => {
-    e.preventDefault();
-    setDraft({
-      candidate: {
-        name: profileData.name,
-        email: profileData.email,
-        phone: profileData.phone,
-        location: profileData.location,
-      },
-    });
-    setSaveSuccessMessage(true);
-    setTimeout(() => setSaveSuccessMessage(false), 2500);
+  const handleSavePersonalInfo = async (e) => {
+    if (e) e.preventDefault();
+    setIsSaving(true);
+    setSaveErrorMessage(null);
+
+    try {
+      const trimmedName = (profileData.name || '').trim();
+      if (trimmedName && token) {
+        const parts = trimmedName.split(/\s+/);
+        const firstName = parts[0];
+        const lastName = parts.slice(1).join(' ') || firstName;
+        try {
+          await updateAccount({ firstName, lastName }, token);
+        } catch {
+          // Account name update non-fatal
+        }
+      }
+
+      await syncProfileToBackend(profileData);
+      setSaveSuccessMessage(true);
+      setTimeout(() => setSaveSuccessMessage(false), 2500);
+    } catch (err) {
+      setSaveErrorMessage(err?.message || 'Failed to save changes to profile.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Summary handlers
-  const handleSaveSummary = () => {
-    setProfileData((prev) => ({ ...prev, summary: summaryDraft }));
+  const handleSaveSummary = async () => {
+    const updated = { ...profileData, summary: summaryDraft };
+    setProfileData(updated);
     setIsEditingSummary(false);
+    try {
+      await syncProfileToBackend(updated);
+    } catch {
+      // non-blocking
+    }
+  };
+
+  // Dynamic Profile completion indicators
+  const hasCv = Boolean(cvId || profileData.workExperience?.length || profileData.techSkills?.length);
+  const hasPreferences = Boolean(profileData.title || profileData.location);
+  const completionPercentage = hasCv && hasPreferences ? 85 : hasCv || hasPreferences ? 60 : 35;
+
+  // Work experience handlers
+  const handleAddExperience = () => {
+    const role = window.prompt('Role / Title (e.g. Senior Frontend Engineer):');
+    if (!role?.trim()) return;
+    const company = window.prompt('Company / Studio:') || '';
+    const period = window.prompt('Period (e.g. 2021 – 2024):') || '';
+    const newExp = {
+      id: `exp-${Date.now()}`,
+      role: role.trim(),
+      company: company.trim(),
+      period: period.trim(),
+      description: '',
+    };
+    setProfileData((prev) => {
+      const updated = { ...prev, workExperience: [newExp, ...prev.workExperience] };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
+  };
+
+  const handleRemoveExperience = (id) => {
+    setProfileData((prev) => {
+      const updated = { ...prev, workExperience: prev.workExperience.filter((e) => e.id !== id) };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
+  };
+
+  // Education handlers
+  const handleAddEducation = (type = 'Degree') => {
+    const degree = window.prompt(type === 'Certification' ? 'Certification name:' : 'Degree / Program:');
+    if (!degree?.trim()) return;
+    const school = window.prompt('Institution / Platform (e.g. Coursera, University):') || '';
+    const year = window.prompt('Year (e.g. 2023):') || '';
+    const newEdu = {
+      id: `edu-${Date.now()}`,
+      degree: degree.trim(),
+      school: school.trim(),
+      year: year.trim(),
+      type,
+    };
+    setProfileData((prev) => {
+      const updated = { ...prev, education: [...prev.education, newEdu] };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
+  };
+
+  const handleRemoveEducation = (id) => {
+    setProfileData((prev) => {
+      const updated = { ...prev, education: prev.education.filter((e) => e.id !== id) };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
   };
 
   // Company exclusion handlers
@@ -159,36 +453,43 @@ export default function ProfileSettings() {
     e.preventDefault();
     const trimmed = newCompanyInput.trim();
     if (!trimmed) return;
-    setProfileData((prev) => ({
-      ...prev,
-      excludedCompanies: [
+    setProfileData((prev) => {
+      const nextExclusions = [
         ...prev.excludedCompanies,
         { id: `c-${Date.now()}`, name: trimmed },
-      ],
-    }));
+      ];
+      try {
+        localStorage.setItem('matchwise_excluded_companies', JSON.stringify(nextExclusions));
+      } catch {
+        // ignore
+      }
+      return { ...prev, excludedCompanies: nextExclusions };
+    });
     setNewCompanyInput('');
   };
 
   const handleRemoveCompany = (id) => {
-    setProfileData((prev) => ({
-      ...prev,
-      excludedCompanies: prev.excludedCompanies.filter((c) => c.id !== id),
-    }));
+    setProfileData((prev) => {
+      const nextExclusions = prev.excludedCompanies.filter((c) => c.id !== id);
+      try {
+        localStorage.setItem('matchwise_excluded_companies', JSON.stringify(nextExclusions));
+      } catch {
+        // ignore
+      }
+      return { ...prev, excludedCompanies: nextExclusions };
+    });
   };
 
   // Skill handlers
   const handleRemoveSkill = (category, skillToRemove) => {
     setProfileData((prev) => {
-      if (category === 'tech') {
-        return {
-          ...prev,
-          techSkills: prev.techSkills.filter((s) => s !== skillToRemove),
-        };
-      }
-      return {
+      const updated = {
         ...prev,
-        softSkills: prev.softSkills.filter((s) => s !== skillToRemove),
+        techSkills: category === 'tech' ? prev.techSkills.filter((s) => s !== skillToRemove) : prev.techSkills,
+        softSkills: category === 'soft' ? prev.softSkills.filter((s) => s !== skillToRemove) : prev.softSkills,
       };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
     });
   };
 
@@ -197,12 +498,16 @@ export default function ProfileSettings() {
     const trimmed = newSkillText.trim();
     if (!trimmed) return;
     setProfileData((prev) => {
+      let updated;
       if (newSkillCategory === 'tech') {
         if (prev.techSkills.includes(trimmed)) return prev;
-        return { ...prev, techSkills: [...prev.techSkills, trimmed] };
+        updated = { ...prev, techSkills: [...prev.techSkills, trimmed] };
+      } else {
+        if (prev.softSkills.includes(trimmed)) return prev;
+        updated = { ...prev, softSkills: [...prev.softSkills, trimmed] };
       }
-      if (prev.softSkills.includes(trimmed)) return prev;
-      return { ...prev, softSkills: [...prev.softSkills, trimmed] };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
     });
     setNewSkillText('');
     setIsAddingSkill(false);
@@ -210,17 +515,42 @@ export default function ProfileSettings() {
 
   // Language handlers
   const handleRemoveLanguage = (id) => {
-    setProfileData((prev) => ({
-      ...prev,
-      languages: prev.languages.filter((l) => l.id !== id),
-    }));
+    setProfileData((prev) => {
+      const updated = {
+        ...prev,
+        languages: prev.languages.filter((l) => l.id !== id),
+      };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
   };
 
   const handleLanguageLevelChange = (id, newLevel) => {
-    setProfileData((prev) => ({
-      ...prev,
-      languages: prev.languages.map((l) => (l.id === id ? { ...l, level: newLevel } : l)),
-    }));
+    setProfileData((prev) => {
+      const updated = {
+        ...prev,
+        languages: prev.languages.map((l) => (l.id === id ? { ...l, level: newLevel } : l)),
+      };
+      syncProfileToBackend(updated).catch(() => {});
+      return updated;
+    });
+  };
+
+  const handleAddLanguage = () => {
+    const newLang = window.prompt('Language name:');
+    if (newLang?.trim()) {
+      setProfileData((prev) => {
+        const updated = {
+          ...prev,
+          languages: [
+            ...prev.languages,
+            { id: `lang-${Date.now()}`, name: newLang.trim(), level: 'B1' },
+          ],
+        };
+        syncProfileToBackend(updated).catch(() => {});
+        return updated;
+      });
+    }
   };
 
   // Phone verification complete handler
@@ -350,9 +680,10 @@ export default function ProfileSettings() {
                   type="button"
                   className="profile-card-header-btn"
                   onClick={handleSavePersonalInfo}
+                  disabled={isSaving}
                   data-testid="save-personal-info-btn"
                 >
-                  {saveSuccessMessage ? 'Saved ✓' : 'Save changes'}
+                  {isSaving ? 'Saving...' : saveSuccessMessage ? 'Saved ✓' : 'Save changes'}
                 </button>
               </div>
 
@@ -424,6 +755,11 @@ export default function ProfileSettings() {
                   />
                 </div>
               </form>
+              {saveErrorMessage && (
+                <p style={{ color: '#d32f2f', fontSize: '13px', marginTop: '10px' }}>
+                  {saveErrorMessage}
+                </p>
+              )}
             </section>
 
             {/* 2. Personal Summary */}
@@ -490,7 +826,7 @@ export default function ProfileSettings() {
                 <button
                   type="button"
                   className="profile-card-header-btn"
-                  onClick={() => alert('Add role dialog')}
+                  onClick={handleAddExperience}
                   data-testid="add-role-btn"
                 >
                   + Add role
@@ -514,13 +850,14 @@ export default function ProfileSettings() {
                         </div>
                         <button
                           type="button"
-                          className="profile-inline-action-btn"
-                          onClick={() => alert(`Edit role ${item.role}`)}
+                          className="profile-inline-action-btn danger"
+                          onClick={() => handleRemoveExperience(item.id)}
+                          aria-label={`Remove role ${item.role}`}
                         >
-                          Edit
+                          Remove
                         </button>
                       </div>
-                      <p className="profile-timeline-desc">{item.description}</p>
+                      {item.description && <p className="profile-timeline-desc">{item.description}</p>}
                     </div>
                   </div>
                 ))}
@@ -605,21 +942,9 @@ export default function ProfileSettings() {
                     <div className="profile-item-actions">
                       <button
                         type="button"
-                        className="profile-inline-action-btn"
-                        onClick={() => alert(`Edit ${edu.degree}`)}
-                      >
-                        Edit
-                      </button>
-                      <span className="profile-action-bullet">·</span>
-                      <button
-                        type="button"
                         className="profile-inline-action-btn danger"
-                        onClick={() =>
-                          setProfileData((prev) => ({
-                            ...prev,
-                            education: prev.education.filter((e) => e.id !== edu.id),
-                          }))
-                        }
+                        onClick={() => handleRemoveEducation(edu.id)}
+                        aria-label={`Remove education ${edu.degree}`}
                       >
                         Remove
                       </button>
@@ -632,7 +957,7 @@ export default function ProfileSettings() {
                 <button
                   type="button"
                   className="profile-card-bottom-btn"
-                  onClick={() => alert('Add education dialog')}
+                  onClick={() => handleAddEducation('Degree')}
                   data-testid="add-education-btn"
                 >
                   + Add education
@@ -640,7 +965,7 @@ export default function ProfileSettings() {
                 <button
                   type="button"
                   className="profile-card-bottom-btn"
-                  onClick={() => alert('Add certification dialog')}
+                  onClick={() => handleAddEducation('Certification')}
                   data-testid="add-certification-btn"
                 >
                   + Add certification
@@ -745,18 +1070,7 @@ export default function ProfileSettings() {
                 <button
                   type="button"
                   className="profile-card-header-btn"
-                  onClick={() => {
-                    const newLang = prompt('Language name:');
-                    if (newLang) {
-                      setProfileData((prev) => ({
-                        ...prev,
-                        languages: [
-                          ...prev.languages,
-                          { id: `lang-${Date.now()}`, name: newLang, level: 'B1' },
-                        ],
-                      }));
-                    }
-                  }}
+                  onClick={handleAddLanguage}
                   data-testid="add-language-btn"
                 >
                   + Add language
@@ -812,19 +1126,23 @@ export default function ProfileSettings() {
               </div>
 
               <div className="profile-progress-row">
-                <span className="profile-completion-pct">85%</span>
+                <span className="profile-completion-pct">{completionPercentage}%</span>
                 <div className="profile-progress-track" aria-hidden="true">
-                  <div className="profile-progress-fill" style={{ width: '85%' }} />
+                  <div className="profile-progress-fill" style={{ width: `${completionPercentage}%` }} />
                 </div>
               </div>
 
               <ul className="profile-checklist" aria-label="Profile completion checklist">
-                <li className="profile-checklist-item is-done">
-                  <span className="profile-olive-check" aria-hidden="true">✓</span>
+                <li className={`profile-checklist-item ${hasCv ? 'is-done' : ''}`}>
+                  <span className={hasCv ? 'profile-olive-check' : 'profile-empty-circle'} aria-hidden="true">
+                    {hasCv ? '✓' : ''}
+                  </span>
                   <span>CV uploaded and parsed</span>
                 </li>
-                <li className="profile-checklist-item is-done">
-                  <span className="profile-olive-check" aria-hidden="true">✓</span>
+                <li className={`profile-checklist-item ${hasPreferences ? 'is-done' : ''}`}>
+                  <span className={hasPreferences ? 'profile-olive-check' : 'profile-empty-circle'} aria-hidden="true">
+                    {hasPreferences ? '✓' : ''}
+                  </span>
                   <span>Career preferences set</span>
                 </li>
                 <li className="profile-checklist-item">

@@ -58,6 +58,22 @@ export async function getCurrentUser(token) {
 }
 
 /**
+ * Updates the current user's profile names (firstName, lastName, middleName) in public.users.
+ * Backend contract (US1/AJSP-2): PATCH /api/account
+ *
+ * @param {{ firstName?: string, lastName?: string, middleName?: string }} data
+ * @param {string} [token]
+ * @returns {Promise<{ account: object }>}
+ */
+export async function updateAccount(data, token) {
+  return await request('/api/account', {
+    method: 'PATCH',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: data,
+  });
+}
+
+/**
  * Permanently deletes the current user's account and data.
  * Backend contract (AJSP-63): DELETE /api/account with JSON body { password }
  *

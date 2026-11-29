@@ -41,6 +41,54 @@ export async function getProfile() {
   return profile;
 }
 
+export async function getProfileWithCvId() {
+  if (USE_MOCK_API) {
+    const profile = await getProfile();
+    const draft = getDraft() || {};
+    return { profile, cvId: draft.cvId || 'mock-cv-id' };
+  }
+
+  const data = await request('/api/profile');
+  if (data?.cvId) {
+    setDraft({ cvId: data.cvId });
+  }
+  return { profile: data.profile, cvId: data.cvId };
+}
+
+export async function updateProfile(profile, cvId) {
+  if (USE_MOCK_API) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    setDraft({ profile });
+    return { success: true };
+  }
+
+  const draft = getDraft() || {};
+  let effectiveCvId = cvId || draft.cvId;
+
+  if (!effectiveCvId) {
+    try {
+      const cvRes = await request('/api/cv');
+      if (cvRes?.files?.[0]?.id) {
+        effectiveCvId = cvRes.files[0].id;
+        setDraft({ cvId: effectiveCvId });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!effectiveCvId) {
+    throw new Error('Please upload a CV first before saving your profile.');
+  }
+
+  return await request('/api/profile', {
+    method: 'PUT',
+    timeoutMs: 30_000,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cvId: effectiveCvId, profile }),
+  });
+}
+
 export async function confirmProfile(profile) {
   if (USE_MOCK_API) {
     await new Promise((resolve) => setTimeout(resolve, 400));
