@@ -130,14 +130,21 @@ export default function MatchRow({
 
             <div className="match-row-panel">
               <span className="row-panel-heading">Skills to build</span>
-              <ul className="row-panel-list">
-                {skillsToBuild.map((s, idx) => (
-                  <li key={idx} className="row-panel-item">
-                    <span className="row-plus">+</span>
-                    <span>{s}</span>
-                  </li>
-                ))}
-              </ul>
+              {Array.isArray(skillsToBuild) && skillsToBuild.length > 0 ? (
+                <ul className="row-panel-list">
+                  {skillsToBuild.map((s, idx) => (
+                    <li key={idx} className="row-panel-item">
+                      <span className="row-plus">+</span>
+                      <span>{s}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#1A3427', fontSize: '12px', fontWeight: 500, marginTop: '4px' }}>
+                  <span style={{ color: '#6F9B2F', fontWeight: 700 }}>✓</span>
+                  <span>All required skills matched</span>
+                </div>
+              )}
             </div>
           </div>
 

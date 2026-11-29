@@ -272,7 +272,7 @@ export default function MatchDrawer({
               )}
 
               {/* Section 3: Skills to build */}
-              {Array.isArray(skillsToBuild) && skillsToBuild.length > 0 && (
+              {Array.isArray(skillsToBuild) && skillsToBuild.length > 0 ? (
                 <section className="drawer-section">
                   <h3 className="drawer-heading">Skills to build</h3>
                   {skillsToBuild.some((s) => s.category) ? (
@@ -312,7 +312,15 @@ export default function MatchDrawer({
                     </div>
                   )}
                 </section>
-              )}
+              ) : hasScore && fit === 100 ? (
+                <section className="drawer-section">
+                  <h3 className="drawer-heading">Skills to build</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1A3427', fontSize: '13px', fontWeight: 500 }}>
+                    <span style={{ color: '#6F9B2F', fontWeight: 700 }}>✓</span>
+                    <span>All required skills matched! No skill gaps identified for this role.</span>
+                  </div>
+                </section>
+              ) : null}
 
               {/* Section 4: About the role and team */}
               {aboutRole && (

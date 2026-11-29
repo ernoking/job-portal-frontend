@@ -26,9 +26,11 @@ export default function FeaturedMatch({
     .filter(Boolean)
     .join(' · ');
 
-  const hasScore = typeof fit === 'number' && !Number.isNaN(fit);
+  const numericFit = typeof fit === 'number' ? fit : (fit !== null && fit !== undefined && !Number.isNaN(Number(fit)) ? Number(fit) : null);
+  const hasScore = numericFit !== null;
   const hasWhyMatch = Array.isArray(whyMatch) && whyMatch.length > 0;
   const hasSkillsToBuild = Array.isArray(skillsToBuild) && skillsToBuild.length > 0;
+  const isPerfectMatch = (hasScore && numericFit === 100) || (hasWhyMatch && !hasSkillsToBuild);
 
   return (
     <article
@@ -99,8 +101,23 @@ export default function FeaturedMatch({
         <div className="featured-panel">
           <div className="panel-head-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
             <h3 className="featured-panel-title" style={{ margin: 0 }}>Skills to build</h3>
-            {!hasSkillsToBuild && (
+            {!hasSkillsToBuild && !isPerfectMatch && (
               <span className="filter-coming-soon-badge" style={{ fontSize: '10px' }}>CV profile required</span>
+            )}
+            {isPerfectMatch && (
+              <span
+                className="featured-all-matched-badge"
+                style={{
+                  fontSize: '10px',
+                  color: '#1A3427',
+                  backgroundColor: '#DCF862',
+                  padding: '2px 8px',
+                  borderRadius: '9999px',
+                  fontWeight: 600,
+                }}
+              >
+                All skills matched
+              </span>
             )}
           </div>
           {hasSkillsToBuild ? (
@@ -114,6 +131,15 @@ export default function FeaturedMatch({
                 </li>
               ))}
             </ul>
+          ) : isPerfectMatch ? (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginTop: '6px' }}>
+              <span style={{ color: '#6F9B2F', fontSize: '14px', fontWeight: 700, lineHeight: 1.2 }} aria-hidden="true">
+                ✓
+              </span>
+              <p style={{ fontSize: '12px', color: '#1A3427', margin: 0, lineHeight: 1.4, fontWeight: 500 }}>
+                You meet all required skills for this role! No skill gaps identified.
+              </p>
+            </div>
           ) : (
             <p style={{ fontSize: '12px', color: '#667085', margin: 0, lineHeight: 1.4 }}>
               Upload your CV to identify skill growth opportunities for this role.
