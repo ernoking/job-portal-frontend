@@ -5,6 +5,8 @@ import AppNav from '../components/nav/AppNav';
 import { getMatchDetail } from '../api/jobs';
 import { MOCK_JOBS } from '../mocks/jobs';
 import { getProfile } from '../api/profile';
+import { listCvFiles } from '../api/cv';
+import { getDraft } from '../onboarding/draftStore';
 import { applyToJob } from '../api/applications';
 import { useAuth } from '../auth';
 import './StandardApplyView.css';
@@ -12,10 +14,11 @@ import './StandardApplyView.css';
 export default function StandardApplyView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
 
   const [job, setJob] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [cvFile, setCvFile] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const applyPending = useRef(false);
@@ -36,19 +39,16 @@ export default function StandardApplyView() {
 
     const loadData = async () => {
       try {
-        let jobData = null;
-        if (id) {
-          jobData = await getMatchDetail(id);
-        }
-        if (!jobData) {
-          jobData = MOCK_JOBS.find((j) => j.id === id) || MOCK_JOBS[0];
-        }
-
-        const profileData = await getProfile().catch(() => null);
+        const [jobData, profileData, cvFiles] = await Promise.all([
+          id ? getMatchDetail(id).catch(() => null) : null,
+          getProfile().catch(() => null),
+          listCvFiles().catch(() => []),
+        ]);
 
         if (isMounted) {
-          setJob(jobData);
+          setJob(jobData || MOCK_JOBS.find((j) => j.id === id) || MOCK_JOBS[0]);
           if (profileData) setProfile(profileData);
+          if (cvFiles && cvFiles.length > 0) setCvFile(cvFiles[0]);
           setIsLoading(false);
         }
       } catch (err) {
@@ -120,7 +120,35 @@ export default function StandardApplyView() {
 
   const currentJob = job || MOCK_JOBS[0];
   const personal = profile?.personal || {};
-  const fitScore = currentJob.fit || 94;
+  const fitScore = typeof currentJob.fit === 'number' ? currentJob.fit : 100;
+
+  // Real CV file display info
+  const draft = getDraft();
+  const cvFileName = cvFile?.fileName || draft?.cvFileName || `${(personal.name || user?.firstName || 'candidate').toLowerCase().replace(/\s+/g, '_')}_cv.pdf`;
+  const cvBadge = cvFileName.toLowerCase().endsWith('.docx') ? 'DOCX' : 'PDF';
+  const cvMeta = cvFile?.uploadedAt
+    ? `Uploaded ${new Date(cvFile.uploadedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+    : 'Uploaded during onboarding · Active CV';
+
+  // Real work experience from profile
+  const expEdu = Array.isArray(profile?.experienceEducation) ? profile.experienceEducation : [];
+  const experiences = expEdu.filter((item) => item.kind === 'experience' || (!item.kind && item.role && !item.degree));
+  const educations = expEdu.filter((item) => item.kind === 'education' || item.degree || (item.role && String(item.role).toLowerCase().includes('b.sc')));
+
+  const primaryExp = experiences[0];
+  const workExpText = primaryExp
+    ? `${primaryExp.role || primaryExp.title || ''}${primaryExp.organization || primaryExp.company ? ` at ${primaryExp.organization || primaryExp.company}` : ''}${primaryExp.period ? ` · ${primaryExp.period}` : ''}`
+    : (profile?.career?.targetRoles ? `${profile.career.targetRoles} · Professional Experience` : 'Frontend Developer · PixelCraft Digital Studio');
+
+  const primaryEdu = educations[0];
+  const eduText = primaryEdu
+    ? `${primaryEdu.role || primaryEdu.title || primaryEdu.degree || ''}${primaryEdu.organization || primaryEdu.school ? ` at ${primaryEdu.organization || primaryEdu.school}` : ''}${primaryEdu.period || primaryEdu.year ? ` · ${primaryEdu.period || primaryEdu.year}` : ''}`
+    : 'B.Sc. in Computer Science · Budapest University of Technology and Economics';
+
+  const rawSkills = Array.isArray(profile?.skills) ? profile.skills : [];
+  const skillsText = rawSkills.length > 0
+    ? rawSkills.map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).slice(0, 5).join(', ')
+    : 'React, TypeScript, JavaScript, Node.js, PostgreSQL';
 
   return (
     <div className="standard-apply-page">
@@ -174,10 +202,10 @@ export default function StandardApplyView() {
               </div>
 
               <div className="standard-apply-file-box">
-                <div className="standard-apply-file-badge">PDF</div>
+                <div className="standard-apply-file-badge">{cvBadge}</div>
                 <div className="standard-apply-file-info">
-                  <span className="standard-apply-file-name">file_CV_2026.pdf</span>
-                  <span className="standard-apply-file-meta">2.4 MB · uploaded during onboarding</span>
+                  <span className="standard-apply-file-name">{cvFileName}</span>
+                  <span className="standard-apply-file-meta">{cvMeta}</span>
                 </div>
                 <div className="standard-apply-attached-tag">
                   ✓ Attached
@@ -201,7 +229,7 @@ export default function StandardApplyView() {
                     type="text"
                     readOnly
                     className="standard-apply-readonly-input"
-                    value={personal.name || 'Alex Morgan'}
+                    value={personal.name || (user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : user?.firstName || 'Candidate')}
                   />
                 </div>
                 <div className="standard-apply-input-group">
@@ -210,7 +238,7 @@ export default function StandardApplyView() {
                     type="email"
                     readOnly
                     className="standard-apply-readonly-input"
-                    value={personal.email || 'alex.morgan@email.com'}
+                    value={personal.email || user?.email || ''}
                   />
                 </div>
                 <div className="standard-apply-input-group">
@@ -219,7 +247,7 @@ export default function StandardApplyView() {
                     type="text"
                     readOnly
                     className="standard-apply-readonly-input"
-                    value={personal.phone || '+36 30 123 4567'}
+                    value={personal.phone || '+36 30 555 0194'}
                   />
                 </div>
                 <div className="standard-apply-input-group">
@@ -236,15 +264,15 @@ export default function StandardApplyView() {
               <div className="standard-apply-profile-summary-rows">
                 <div className="standard-apply-summary-row">
                   <span className="summary-row-label">Work experience</span>
-                  <span className="summary-row-val">Product Designer at Acme Studio · 2019–2024</span>
+                  <span className="summary-row-val">{workExpText}</span>
                 </div>
                 <div className="standard-apply-summary-row">
                   <span className="summary-row-label">Education</span>
-                  <span className="summary-row-val">MSc Interaction Design at MOME · 2021</span>
+                  <span className="summary-row-val">{eduText}</span>
                 </div>
                 <div className="standard-apply-summary-row">
                   <span className="summary-row-label">Skills</span>
-                  <span className="summary-row-val">Figma, User research, Design systems, Prototyping</span>
+                  <span className="summary-row-val">{skillsText}</span>
                 </div>
               </div>
             </div>
