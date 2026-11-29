@@ -4,6 +4,7 @@ import AppNav from '../components/nav/AppNav';
 import { getApplications, getTailorings, getTailoringDetail } from '../api/applications';
 import { getSavedJobs } from '../api/savedJobs';
 import { getMatches } from '../api/jobs';
+import { getJobFitScore } from '../api/trackerUtils';
 import { useAuth } from '../auth';
 import './ApplicationTracker.css';
 
@@ -31,6 +32,7 @@ function getRelativeTime(isoString) {
     return 'recently';
   }
 }
+
 
 export default function ApplicationTracker() {
   const { token, user } = useAuth();
@@ -140,18 +142,16 @@ export default function ApplicationTracker() {
     };
   }, [token, dateRange, retryCount]);
 
-  // Real saved jobs only for Column 1, sorted by fit score descending (highest match first)
+  // Real saved jobs only for Column 1, sorted strictly by fit score descending (highest match first)
   const displayedColumn1Jobs = useMemo(() => {
     const realSaved = Array.isArray(savedJobs) ? savedJobs : [];
 
     const enriched = realSaved.map((s) => {
       const match = jobsMap[String(s.id)];
-      const rawFit = typeof match?.fit === 'number'
-        ? match.fit
-        : (typeof (s.fit ?? s.match?.score) === 'number' ? (s.fit ?? s.match?.score) : null);
+      const resolvedFit = getJobFitScore(s, match);
       return {
         ...s,
-        fit: rawFit,
+        fit: resolvedFit,
         workType: match?.workType || s.workType || 'Hybrid',
         location: match?.location || s.location || 'Budapest',
         companyInitial: match?.companyInitial || s.companyInitial || s.company?.[0]?.toUpperCase() || 'J',
@@ -160,11 +160,30 @@ export default function ApplicationTracker() {
     });
 
     return enriched.sort((a, b) => {
-      const scoreA = typeof a.fit === 'number' ? a.fit : -1;
-      const scoreB = typeof b.fit === 'number' ? b.fit : -1;
+      const scoreA = getJobFitScore(a);
+      const scoreB = getJobFitScore(b);
       return scoreB - scoreA;
     });
   }, [savedJobs, jobsMap]);
+
+  // Candidate's top match score across their profile catalogue and saved roles
+  const candidateTopFit = useMemo(() => {
+    let max = 0;
+    if (Array.isArray(realCatalogueJobs) && realCatalogueJobs.length > 0) {
+      for (const j of realCatalogueJobs) {
+        const s = getJobFitScore(j);
+        if (s > max) max = s;
+      }
+    }
+    if (max > 0) return max;
+    if (Array.isArray(displayedColumn1Jobs)) {
+      for (const j of displayedColumn1Jobs) {
+        const s = getJobFitScore(j);
+        if (s > max) max = s;
+      }
+    }
+    return Math.max(max, 100);
+  }, [realCatalogueJobs, displayedColumn1Jobs]);
 
   // Load tailored CV/cover letter details when an application item is selected in drawer
   useEffect(() => {
@@ -337,8 +356,12 @@ export default function ApplicationTracker() {
                 </div>
               ) : (
                 displayedColumn1Jobs.map((job, idx) => {
-                  const fitScore = typeof job.fit === 'number' ? job.fit : (typeof job.match?.score === 'number' ? job.match.score : 0);
-                  const isTopMatch = idx === 0 && fitScore > 0;
+                  const fitScore = getJobFitScore(job);
+                  // Top match badge belongs exclusively to the role with the candidate profile's highest fit score (e.g. 100%),
+                  // and only to the first card with that top score. Lower score roles (e.g. 80%) MUST NOT have the Top match badge.
+                  const isTopScore = candidateTopFit > 0 && fitScore >= candidateTopFit;
+                  const isFirstOfTop = isTopScore && displayedColumn1Jobs.findIndex((j) => getJobFitScore(j) >= candidateTopFit) === idx;
+                  const isTopMatch = isFirstOfTop;
                   const isSelected = selectedItem?.job?.id === job.id && selectedItem?.status === 'saved';
                   const companyInit = job.companyInitial || job.company?.[0]?.toUpperCase() || 'J';
                   const metaText = [job.location || 'Budapest', job.workType || 'Hybrid'].filter(Boolean).join(' · ');

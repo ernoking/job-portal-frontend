@@ -1,4 +1,7 @@
+import React, { useState, useEffect } from 'react';
 import ScoreRing from '../ScoreRing';
+import { isJobSaved, toggleSaveJob } from '../../api/savedJobs';
+import { useAuth } from '../../auth';
 import './FeaturedMatch.css';
 
 export default function FeaturedMatch({
@@ -7,6 +10,32 @@ export default function FeaturedMatch({
   onApply,
   isApplied = false,
 }) {
+  const { user } = useAuth();
+  const userId = user?.id || null;
+  const jobId = job?.id || null;
+
+  const [saved, setSaved] = useState(() => isJobSaved(jobId, userId));
+
+  const [prevJobId, setPrevJobId] = useState(jobId);
+  const [prevUserId, setPrevUserId] = useState(userId);
+  if (jobId !== prevJobId || userId !== prevUserId) {
+    setPrevJobId(jobId);
+    setPrevUserId(userId);
+    setSaved(isJobSaved(jobId, userId));
+  }
+
+  useEffect(() => {
+    const handleSync = () => {
+      setSaved(isJobSaved(jobId, userId));
+    };
+    window.addEventListener('matchwise_saved_jobs_changed', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('matchwise_saved_jobs_changed', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, [jobId, userId]);
+
   if (!job) return null;
 
   const {
@@ -40,10 +69,29 @@ export default function FeaturedMatch({
     >
       {/* 61px top gap positioning for eyebrow */}
       <div className="featured-top-bar">
-        <span className="featured-eyebrow">YOUR TOP MATCH</span>
-        {isApplied && (
-          <span className="featured-top-applied-badge">✓ Applied</span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span className="featured-eyebrow">YOUR TOP MATCH</span>
+          {isApplied && (
+            <span className="featured-top-applied-badge">✓ Applied</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="drawer-bookmark-btn"
+          style={{ width: '32px', height: '32px', padding: 0 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            const now = toggleSaveJob(job, userId);
+            setSaved(now);
+          }}
+          title={saved ? 'Remove from saved' : 'Save job'}
+          aria-label={saved ? 'Remove from saved' : 'Save job'}
+          data-testid="featured-bookmark-btn"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill={saved ? '#10261B' : 'none'} stroke="currentColor" strokeWidth="2">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+          </svg>
+        </button>
       </div>
 
       {/* Main Identity Row */}
