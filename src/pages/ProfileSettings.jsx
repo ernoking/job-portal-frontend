@@ -126,6 +126,21 @@ export default function ProfileSettings() {
       // ignore
     }
 
+    let initialSummary = '';
+    try {
+      initialSummary = localStorage.getItem('matchwise_profile_summary') || '';
+    } catch {
+      // ignore
+    }
+
+    let initialProjects = [];
+    try {
+      const sp = localStorage.getItem('matchwise_profile_projects');
+      if (sp) initialProjects = JSON.parse(sp);
+    } catch {
+      // ignore
+    }
+
     return {
       ...DEFAULT_PROFILE,
       name:
@@ -135,6 +150,8 @@ export default function ProfileSettings() {
       email: user?.email || candidate.email || DEFAULT_PROFILE.email,
       phone: candidate.phone || DEFAULT_PROFILE.phone,
       location: candidate.location || DEFAULT_PROFILE.location,
+      summary: initialSummary || DEFAULT_PROFILE.summary,
+      projects: initialProjects,
       excludedCompanies: exclusions,
     };
   });
@@ -213,6 +230,32 @@ export default function ProfileSettings() {
               type: (item.role || '').toLowerCase().includes('cert') ? 'Certification' : 'Degree',
             }));
 
+          // Projects: Check localStorage first, or extract any project-like entries from expEdu
+          let projects = [];
+          try {
+            const stored = localStorage.getItem('matchwise_profile_projects');
+            if (stored) projects = JSON.parse(stored);
+          } catch {
+            // ignore
+          }
+
+          if (!projects.length) {
+            const projectEntries = expEdu.filter(
+              (item) =>
+                (item.role || '').toLowerCase().includes('project') ||
+                (item.organization || '').toLowerCase().includes('project') ||
+                (item.title || '').toLowerCase().includes('project')
+            );
+            if (projectEntries.length) {
+              projects = projectEntries.map((item, i) => ({
+                id: item.id || `proj-${i}`,
+                title: item.title || item.role,
+                period: item.period || '',
+                description: item.description || item.organization || '',
+              }));
+            }
+          }
+
           const rawSkills = Array.isArray(profile.skills) ? profile.skills : [];
           const tech = [];
           const soft = [];
@@ -243,7 +286,29 @@ export default function ProfileSettings() {
           const phone = personal.phone || candidate.phone || DEFAULT_PROFILE.phone;
           const location = personal.location || candidate.location || DEFAULT_PROFILE.location;
           const title = profile.career?.targetRoles || DEFAULT_PROFILE.title;
-          const summary = profile.summary || personal.summary || DEFAULT_PROFILE.summary;
+
+          // Personal summary: Check localStorage, then profile/personal summary,
+          // then dynamically synthesize from CV facts (AI pre-filled from CV)
+          let summary = '';
+          try {
+            summary = localStorage.getItem('matchwise_profile_summary') || '';
+          } catch {
+            // ignore
+          }
+          if (!summary) {
+            summary = profile.summary || personal.summary || '';
+          }
+          if (!summary && (experiences.length || tech.length || title)) {
+            const primaryRole = title || experiences[0]?.role || 'Specialist';
+            const topSkills = [...tech, ...soft].slice(0, 4).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(', ');
+            const companyMention = experiences[0]?.company ? ` with experience at ${experiences[0].company}` : '';
+            const locMention = location ? ` Based in ${location}.` : '';
+            const skillsMention = topSkills ? ` Skilled in ${topSkills}.` : '';
+            summary = `${primaryRole}${companyMention}.${skillsMention}${locMention} Looking for opportunities where I can drive impact and deliver clean, scalable solutions.`;
+          }
+          if (!summary) {
+            summary = DEFAULT_PROFILE.summary;
+          }
 
           if (isMounted) {
             setCvId(fetchedCvId);
@@ -257,7 +322,7 @@ export default function ProfileSettings() {
               title,
               summary,
               workExperience: experiences.length ? experiences : DEFAULT_PROFILE.workExperience,
-              projects: DEFAULT_PROFILE.projects,
+              projects: projects,
               education: educations.length ? educations : DEFAULT_PROFILE.education,
               techSkills: tech.length ? tech : DEFAULT_PROFILE.techSkills,
               softSkills: soft.length ? soft : DEFAULT_PROFILE.softSkills,
@@ -381,6 +446,11 @@ export default function ProfileSettings() {
     setProfileData(updated);
     setIsEditingSummary(false);
     try {
+      localStorage.setItem('matchwise_profile_summary', summaryDraft);
+    } catch {
+      // ignore
+    }
+    try {
       await syncProfileToBackend(updated);
     } catch {
       // non-blocking
@@ -445,6 +515,41 @@ export default function ProfileSettings() {
       const updated = { ...prev, education: prev.education.filter((e) => e.id !== id) };
       syncProfileToBackend(updated).catch(() => {});
       return updated;
+    });
+  };
+
+  // Project handlers
+  const handleAddProject = () => {
+    const title = window.prompt('Project title (e.g. Portfolio Website, TaskFlow App):');
+    if (!title?.trim()) return;
+    const period = window.prompt('Period or Year (e.g. 2024):') || '';
+    const description = window.prompt('Brief description / tech stack:') || '';
+    const newProj = {
+      id: `proj-${Date.now()}`,
+      title: title.trim(),
+      period: period.trim(),
+      description: description.trim(),
+    };
+    setProfileData((prev) => {
+      const updatedProjects = [newProj, ...prev.projects];
+      try {
+        localStorage.setItem('matchwise_profile_projects', JSON.stringify(updatedProjects));
+      } catch {
+        // ignore
+      }
+      return { ...prev, projects: updatedProjects };
+    });
+  };
+
+  const handleRemoveProject = (id) => {
+    setProfileData((prev) => {
+      const updatedProjects = prev.projects.filter((p) => p.id !== id);
+      try {
+        localStorage.setItem('matchwise_profile_projects', JSON.stringify(updatedProjects));
+      } catch {
+        // ignore
+      }
+      return { ...prev, projects: updatedProjects };
     });
   };
 
@@ -873,44 +978,38 @@ export default function ProfileSettings() {
               </div>
 
               <div className="profile-projects-list">
-                {profileData.projects.map((proj) => (
-                  <div key={proj.id} className="profile-project-item">
-                    <div className="profile-project-info">
-                      <h3 className="profile-project-title">{proj.title}</h3>
-                      <p className="profile-project-desc">
-                        {proj.period} · {proj.description}
-                      </p>
+                {profileData.projects.length === 0 ? (
+                  <p className="profile-empty-text" style={{ color: '#88998F', fontSize: '13px', padding: '16px 0', margin: 0 }}>
+                    No projects listed yet. Click &quot;+ Add project&quot; to showcase personal or client projects.
+                  </p>
+                ) : (
+                  profileData.projects.map((proj) => (
+                    <div key={proj.id} className="profile-project-item">
+                      <div className="profile-project-info">
+                        <h3 className="profile-project-title">{proj.title}</h3>
+                        <p className="profile-project-desc">
+                          {proj.period} {proj.period && proj.description ? '·' : ''} {proj.description}
+                        </p>
+                      </div>
+                      <div className="profile-item-actions">
+                        <button
+                          type="button"
+                          className="profile-inline-action-btn danger"
+                          onClick={() => handleRemoveProject(proj.id)}
+                          aria-label={`Remove project ${proj.title}`}
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
-                    <div className="profile-item-actions">
-                      <button
-                        type="button"
-                        className="profile-inline-action-btn"
-                        onClick={() => alert(`Edit project ${proj.title}`)}
-                      >
-                        Edit
-                      </button>
-                      <span className="profile-action-bullet">·</span>
-                      <button
-                        type="button"
-                        className="profile-inline-action-btn danger"
-                        onClick={() =>
-                          setProfileData((prev) => ({
-                            ...prev,
-                            projects: prev.projects.filter((p) => p.id !== proj.id),
-                          }))
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               <button
                 type="button"
                 className="profile-card-bottom-btn"
-                onClick={() => alert('Add project dialog')}
+                onClick={handleAddProject}
                 data-testid="add-project-btn"
               >
                 + Add project
