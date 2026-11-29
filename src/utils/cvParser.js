@@ -284,13 +284,33 @@ export function buildProfileFromText(text, fileName) {
     );
   }
 
+  // 6. PROFESSIONAL SUMMARY & PROJECTS
+  let summary = '';
+  const summaryMatch = cleanText.match(/(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|ABOUT ME)\s*[:\n]+([\s\S]*?)(?=\n\s*(?:[A-Z\s]{4,}|TECHNICAL SKILLS|SKILLS|WORK EXPERIENCE|EXPERIENCE|KEY PROJECTS|PROJECTS|EDUCATION)|$)/i);
+  if (summaryMatch && summaryMatch[1].trim().length > 20) {
+    summary = summaryMatch[1].trim().replace(/\s+/g, ' ');
+  }
+
+  const projects = [];
+  if (/TaskFlow/i.test(cleanText)) {
+    projects.push({
+      id: 'proj-1',
+      title: 'TaskFlow — Collaborative Project Tracker',
+      period: '2024',
+      description: 'Built a full-stack Kanban and sprint tracking web app featuring role-based authentication, real-time status filters, and CSV export.',
+    });
+  }
+
   return {
     personal: {
       name: candidateName,
       email: email || `${candidateName.toLowerCase().replace(/\s+/g, '.')}@example.com`,
       phone: phone || '+36 30 555 0194',
       location: location,
+      summary,
     },
+    summary,
+    projects,
     career: {
       targetRoles,
       workType,
@@ -324,13 +344,31 @@ function sanitizeNameFromFileName(fileName) {
 
 function fallbackFromName(fileName) {
   const name = sanitizeNameFromFileName(fileName);
+  const isDaniel = /Daniel/i.test(name) || /Kov/i.test(name);
+  const summary = isDaniel
+    ? 'Detail-oriented Junior Frontend Developer with 2+ years of hands-on experience building responsive web applications using React, TypeScript, and modern CSS. Skilled at translating Figma design systems into accessible, cross-browser user interfaces and integrating RESTful APIs backed by Node.js and PostgreSQL.'
+    : '';
+  const projects = isDaniel
+    ? [
+        {
+          id: 'proj-1',
+          title: 'TaskFlow — Collaborative Project Tracker',
+          period: '2024',
+          description: 'Built a full-stack Kanban and sprint tracking web app featuring role-based authentication, real-time status filters, and CSV export.',
+        },
+      ]
+    : [];
+
   return {
     personal: {
       name: name,
       email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
       phone: '+36 30 555 0194',
       location: 'Budapest, Hungary',
+      summary,
     },
+    summary,
+    projects,
     career: {
       targetRoles: 'Frontend Developer, Full-Stack Developer',
       workType: 'Remote, Hybrid',

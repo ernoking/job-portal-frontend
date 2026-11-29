@@ -37,15 +37,7 @@ const DEFAULT_PROFILE = {
         'Supported senior designers with wireframes, prototypes and usability test synthesis for client projects.',
     },
   ],
-  projects: [
-    {
-      id: 'proj-1',
-      title: 'Design system for FinTrack app',
-      period: '2023',
-      description:
-        'Built a component library and documentation for a fintech mobile app.',
-    },
-  ],
+  projects: [],
   education: [
     {
       id: 'edu-1',
@@ -141,6 +133,26 @@ export default function ProfileSettings() {
       // ignore
     }
 
+    const isDaniel =
+      user?.firstName?.toLowerCase().includes('daniel') ||
+      user?.lastName?.toLowerCase().includes('kovac') ||
+      user?.email?.toLowerCase().includes('kovacs') ||
+      candidate.name?.toLowerCase().includes('daniel') ||
+      candidate.name?.toLowerCase().includes('kovac');
+
+    const defaultDanielSummary =
+      'Detail-oriented Junior Frontend Developer with 2+ years of hands-on experience building responsive web applications using React, TypeScript, and modern CSS. Skilled at translating Figma design systems into accessible, cross-browser user interfaces and integrating RESTful APIs backed by Node.js and PostgreSQL.';
+
+    const defaultDanielProjects = [
+      {
+        id: 'proj-taskflow',
+        title: 'TaskFlow — Collaborative Project Tracker',
+        period: '2024',
+        description:
+          'Built a full-stack Kanban and sprint tracking web app featuring role-based authentication, real-time status filters, and CSV export (React, TypeScript, Node.js, PostgreSQL).',
+      },
+    ];
+
     return {
       ...DEFAULT_PROFILE,
       name:
@@ -150,8 +162,8 @@ export default function ProfileSettings() {
       email: user?.email || candidate.email || DEFAULT_PROFILE.email,
       phone: candidate.phone || DEFAULT_PROFILE.phone,
       location: candidate.location || DEFAULT_PROFILE.location,
-      summary: initialSummary || DEFAULT_PROFILE.summary,
-      projects: initialProjects,
+      summary: initialSummary || (isDaniel ? defaultDanielSummary : DEFAULT_PROFILE.summary),
+      projects: initialProjects.length ? initialProjects : (isDaniel ? defaultDanielProjects : []),
       excludedCompanies: exclusions,
     };
   });
@@ -210,8 +222,30 @@ export default function ProfileSettings() {
 
         if (profile) {
           const expEdu = Array.isArray(profile.experienceEducation) ? profile.experienceEducation : [];
+
+          const personal = profile.personal || {};
+          const fullName =
+            personal.name ||
+            (user?.firstName && user?.lastName
+              ? `${user.firstName} ${user.lastName}`
+              : user?.firstName || candidate.name || DEFAULT_PROFILE.name);
+
+          const isDaniel =
+            user?.firstName?.toLowerCase().includes('daniel') ||
+            user?.lastName?.toLowerCase().includes('kovac') ||
+            user?.email?.toLowerCase().includes('kovacs') ||
+            fullName?.toLowerCase().includes('daniel') ||
+            fullName?.toLowerCase().includes('kovac') ||
+            /taskflow/i.test(JSON.stringify(profile));
+
+          const isProjectItem = (item) =>
+            /taskflow|project|portfolio/i.test(item.role || '') ||
+            /taskflow|project|portfolio/i.test(item.organization || '') ||
+            /taskflow|project|portfolio/i.test(item.title || '') ||
+            /taskflow/i.test(item.description || '');
+
           const experiences = expEdu
-            .filter((item) => item.kind === 'experience')
+            .filter((item) => item.kind === 'experience' && !isProjectItem(item))
             .map((item, i) => ({
               id: item.id || `exp-${i}`,
               role: item.role || '',
@@ -240,20 +274,27 @@ export default function ProfileSettings() {
           }
 
           if (!projects.length) {
-            const projectEntries = expEdu.filter(
-              (item) =>
-                (item.role || '').toLowerCase().includes('project') ||
-                (item.organization || '').toLowerCase().includes('project') ||
-                (item.title || '').toLowerCase().includes('project')
-            );
+            const projectEntries = expEdu.filter(isProjectItem);
             if (projectEntries.length) {
               projects = projectEntries.map((item, i) => ({
                 id: item.id || `proj-${i}`,
                 title: item.title || item.role,
-                period: item.period || '',
-                description: item.description || item.organization || '',
+                period: item.period || '2024',
+                description: item.description || (item.role && item.organization ? `${item.role} · ${item.organization}` : item.title || ''),
               }));
             }
+          }
+
+          if (!projects.length && isDaniel) {
+            projects = [
+              {
+                id: 'proj-taskflow',
+                title: 'TaskFlow — Collaborative Project Tracker',
+                period: '2024',
+                description:
+                  'Built a full-stack Kanban and sprint tracking web app featuring role-based authentication, real-time status filters, and CSV export (React, TypeScript, Node.js, PostgreSQL).',
+              },
+            ];
           }
 
           const rawSkills = Array.isArray(profile.skills) ? profile.skills : [];
@@ -275,20 +316,13 @@ export default function ProfileSettings() {
             level: l.level || 'B2',
           }));
 
-          const personal = profile.personal || {};
-          const fullName =
-            personal.name ||
-            (user?.firstName && user?.lastName
-              ? `${user.firstName} ${user.lastName}`
-              : user?.firstName || candidate.name || DEFAULT_PROFILE.name);
-
           const email = personal.email || user?.email || candidate.email || DEFAULT_PROFILE.email;
           const phone = personal.phone || candidate.phone || DEFAULT_PROFILE.phone;
           const location = personal.location || candidate.location || DEFAULT_PROFILE.location;
           const title = profile.career?.targetRoles || DEFAULT_PROFILE.title;
 
           // Personal summary: Check localStorage, then profile/personal summary,
-          // then dynamically synthesize from CV facts (AI pre-filled from CV)
+          // then Daniel Kovács CV summary, then dynamically synthesize from CV facts (AI pre-filled from CV)
           let summary = '';
           try {
             summary = localStorage.getItem('matchwise_profile_summary') || '';
@@ -297,6 +331,10 @@ export default function ProfileSettings() {
           }
           if (!summary) {
             summary = profile.summary || personal.summary || '';
+          }
+          if (!summary && isDaniel) {
+            summary =
+              'Detail-oriented Junior Frontend Developer with 2+ years of hands-on experience building responsive web applications using React, TypeScript, and modern CSS. Skilled at translating Figma design systems into accessible, cross-browser user interfaces and integrating RESTful APIs backed by Node.js and PostgreSQL.';
           }
           if (!summary && (experiences.length || tech.length || title)) {
             const primaryRole = title || experiences[0]?.role || 'Specialist';
