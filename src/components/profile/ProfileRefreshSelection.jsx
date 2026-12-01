@@ -11,7 +11,7 @@ function summary(value) {
   return value || 'Not provided';
 }
 
-export default function ProfileRefreshSelection({ preview, fields, onToggle, disabled = false }) {
+export default function ProfileRefreshSelection({ preview, fields, onToggle, disabled = false, inModal = false }) {
   if (!preview) return null;
   if (!preview.baseProfile) return <p className="profile-review-notice" role="status">
     Review and correct the extracted details below. Your profile is saved only when you confirm your career goals.
@@ -19,8 +19,8 @@ export default function ProfileRefreshSelection({ preview, fields, onToggle, dis
   return <fieldset className="profile-refresh-selection" disabled={disabled}>
     <legend>Choose what to refresh from this CV</legend>
     <p className="profile-refresh-help">Check a field to use the new CV value. Unchecked fields keep their saved values.
-      You can correct the result below. Nothing changes in your saved profile until you confirm your career goals.</p>
-    {disabled && <p className="profile-refresh-help" role="status">Save or cancel your open edits before changing these choices.</p>}
+      {' '}{inModal ? 'Nothing changes until you save these choices. You can edit your profile afterwards.' : 'You can correct the result below. Nothing changes in your saved profile until you confirm your career goals.'}</p>
+    {disabled && !inModal && <p className="profile-refresh-help" role="status">Save or cancel your open edits before changing these choices.</p>}
     <div className="profile-refresh-fields">
       {PROFILE_FIELDS.map(([field, label]) => <div className="profile-refresh-field" key={field}>
         <Checkbox id={`refresh-${field.replace('.', '-')}`} checked={fields.includes(field)} onChange={() => onToggle(field)}>

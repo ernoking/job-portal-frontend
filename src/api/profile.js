@@ -36,7 +36,7 @@ export async function getProfile() {
     return applyPreferencesToProfile(base, draft?.preferences);
   }
 
-  const { profile, cvId } = await request('/api/profile');
+  const { profile, cvId } = await request('/api/profile', { timeoutMs: 15_000 });
   setDraft({ cvId });
   return profile;
 }
@@ -132,4 +132,19 @@ export async function generateCvProfile(cvId, { signal } = {}) {
       seniority: (career.seniority || '').toLowerCase().startsWith('mid') ? 'Mid' :
         (career.seniority || '').toLowerCase().startsWith('intern') ? 'Internship' : career.seniority || '' }, reviewPreview: preview });
   return preview;
+}
+
+// Profile replacement is isolated from onboarding drafts until explicitly saved.
+export async function previewReplacement(cvId, { signal } = {}) {
+  return request(`/api/cv/${encodeURIComponent(cvId)}/profile/preview`, {
+    method: 'POST', signal, timeoutMs: 75_000,
+  });
+}
+
+export async function saveReplacement(previewId, refreshFields) {
+  return request('/api/profile', {
+    method: 'PUT', timeoutMs: 30_000,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ previewId, refreshFields, edits: {} }),
+  });
 }
