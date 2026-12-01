@@ -1,0 +1,42 @@
+.replace-cv-modal {
+  box-sizing: border-box;
+  margin: auto;
+  max-width: calc(100vw - 32px);
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line, #e1e6e2);
+  border-radius: 24px;
+  padding: 32px;
+  color: var(--ink, #193328);
+  background: white;
+  box-shadow: 0 24px 60px #19332833;
+  font-family: var(--font-family, sans-serif);
+  overflow-wrap: anywhere;
+}
+.replace-cv-modal::backdrop { background: #19332866; }
+.replace-cv-heading { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+.replace-cv-heading h2 { font-size: 24px; margin: 0; }
+.replace-cv-modal p { line-height: 1.6; }
+.replace-cv-modal button, .replace-cv-modal select { font: inherit; }
+.replace-cv-modal button { min-height: 44px; cursor: pointer; }
+.replace-cv-modal button:disabled { opacity: .6; cursor: wait; }
+.replace-cv-close { border: 0; border-radius: 50%; min-width: 44px; background: #f0f3f0; font-size: 24px !important; }
+.replace-cv-saved { margin: 20px 0; }
+.replace-cv-saved label { display: block; font-weight: 600; margin-bottom: 8px; }
+.replace-cv-saved select { box-sizing: border-box; width: 100%; min-width: 0; padding: 12px; border: 1px solid #dfe5df; border-radius: 12px; background: white; color: inherit; }
+.replace-cv-notice { padding: 16px; border: 1px solid #cde894; border-radius: 14px; background: #f5ffdf; line-height: 1.6; }
+.replace-cv-error { color: #b42318; }
+.replace-cv-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+.replace-cv-actions button { padding: 12px 20px; border-radius: 24px; border: 1px solid #dfe5df; background: white; color: inherit; font-weight: 600; }
+.replace-cv-actions .replace-cv-primary { background: #d7fc58; border-color: #d7fc58; }
+@media (max-width: 600px) {
+  .replace-cv-modal { padding: 20px; }
+  .replace-cv-actions { flex-direction: column-reverse; }
+  .replace-cv-actions button { width: 100%; }
+}
+
+/* Keep confirmation controls reachable while long comparisons scroll. */
+.replace-cv-modal[open] { display: flex; flex-direction: column; }
+.replace-cv-modal > [aria-busy] { min-height: 0; overflow-y: auto; }
+.replace-cv-heading, .replace-cv-actions { flex-shrink: 0; }

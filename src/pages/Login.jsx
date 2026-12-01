@@ -6,6 +6,8 @@ import Checkbox from '../components/Checkbox'
 import Button from '../components/Button'
 import { CheckIcon } from '../components/Icons'
 import { loginUser } from '../api/auth'
+import { getProfile } from '../api/profile'
+import { loginDestination } from '../auth/loginDestination.js'
 import { useAuth } from '../auth'
 import './Login.css'
 
@@ -64,11 +66,20 @@ export default function Login() {
 
       const sessionData = await loginUser(formData)
       signIn(sessionData, formData.rememberMe)
-      // Keep previous flow: preserve destination if coming from a non-profile path, otherwise default to previous flow (/upload)
-      const fromPath = location.state?.from?.pathname || location.state?.from
-      const destination = (fromPath && !fromPath.startsWith('/settings') && !fromPath.startsWith('/profile'))
-        ? fromPath
-        : '/upload'
+      let hasProfile = false
+      try {
+        hasProfile = Boolean(await getProfile())
+      } catch (error) {
+        // Only a missing profile means onboarding is required. An outage must
+        // never force an existing user to upload or analyse their CV again.
+        if (error.status === 401) throw error
+        if (error.status !== 404) {
+          navigate('/matches', { replace: true })
+          return
+        }
+      }
+      const destination = loginDestination(hasProfile, location.state?.from)
+
       navigate(destination, { replace: true })
 
     } catch (err) {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AppNav from '../components/nav/AppNav';
+import ReplaceCvModal from '../components/profile/ReplaceCvModal';
 import VerifyPhoneModal from '../components/profile/VerifyPhoneModal';
 import DeleteAccountModal from '../components/profile/DeleteAccountModal';
 import { useAuth } from '../auth';
@@ -99,6 +100,8 @@ export default function ProfileSettings() {
   const navigate = useNavigate();
   const { user, token, signOut } = useAuth();
 
+  const [isReplaceCvOpen, setIsReplaceCvOpen] = useState(false);
+  const [profileRevision, setProfileRevision] = useState(0);
   const [cvId, setCvId] = useState(null);
   const [rawBackendProfile, setRawBackendProfile] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -382,7 +385,7 @@ export default function ProfileSettings() {
     return () => {
       isMounted = false;
     };
-  }, [user]);
+  }, [user, profileRevision]);
 
   // Sync profile data to backend
   const syncProfileToBackend = useCallback(
@@ -807,6 +810,16 @@ export default function ProfileSettings() {
               </button>
             </div>
           </div>
+        </section>
+
+        <section className="profile-card" aria-label="Active CV">
+          <div className="profile-card-header">
+            <h2 className="profile-card-title">Your CV</h2>
+            <button type="button" className="profile-card-header-btn" disabled={isSaving}
+              onClick={() => setIsReplaceCvOpen(true)}>Replace CV</button>
+          </div>
+          <p>Upload or select a saved CV, then choose which profile details to refresh.</p>
+          {typeof saveSuccessMessage === 'string' && <p role="status">{saveSuccessMessage}</p>}
         </section>
 
         {/* Content Columns (Figma 199:296 / 219:132) */}
@@ -1372,6 +1385,17 @@ export default function ProfileSettings() {
       </main>
 
       {/* Modals */}
+      {isReplaceCvOpen && <ReplaceCvModal
+        onClose={() => setIsReplaceCvOpen(false)}
+        onSaved={(fields) => {
+          if (fields.includes('experienceEducation')) {
+            try { localStorage.removeItem('matchwise_profile_projects'); } catch { /* Storage may be disabled. */ }
+          }
+          setIsReplaceCvOpen(false);
+          setProfileRevision(value => value + 1);
+          setSaveSuccessMessage('CV and selected profile details updated.');
+        }}
+      />}
       <VerifyPhoneModal
         isOpen={isVerifyPhoneOpen}
         onClose={() => setIsVerifyPhoneOpen(false)}
